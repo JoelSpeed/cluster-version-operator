@@ -1,14 +1,252 @@
 apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: cluster-version-operator
+  annotations:
+    kubernetes.io/description: Grant the cluster-version operator the permissions required to apply OpenShift release payload manifests and manage cluster updates.
+    include.release.openshift.io/self-managed-high-availability: "true"
+rules:
+# Payload application: every resource kind that appears in the release payload,
+# excluding those with special handling below. The dynamic applier GETs before
+# create/update and supports release.openshift.io/delete, hence the full verb set.
+- apiGroups: [""]
+  resources: ["configmaps", "namespaces", "serviceaccounts", "services"]
+  verbs: ["get", "create", "update", "delete"]
+# ConfigMap informers: openshift-config, openshift-config-managed, and
+# kube-system (extension-apiserver-authentication, for metrics client CA).
+- apiGroups: [""]
+  resources: ["configmaps"]
+  verbs: ["list", "watch"]
+# Secrets in the payload. Apply names need write access; tombstone names only
+# need to be read and deleted.
+- apiGroups: [""]
+  resources: ["secrets"]
+  resourceNames: ["compatibility-requirements-controllers-token", "etcd-client"]
+  verbs: ["get", "create", "update", "delete"]
+- apiGroups: [""]
+  resources: ["secrets"]
+  resourceNames: ["cluster-capi-operator-secret", "capi-controllers-token", "pprof-cert"]
+  verbs: ["get", "delete"]
+# Readiness collection for upgrade assessments.
+- apiGroups: [""]
+  resources: ["nodes"]
+  verbs: ["get", "list"]
+- apiGroups: [""]
+  resources: ["pods"]
+  verbs: ["list"]
+- apiGroups: ["machineconfiguration.openshift.io"]
+  resources: ["machineconfigpools"]
+  verbs: ["get", "list"]
+- apiGroups: ["operators.coreos.com"]
+  resources: ["clusterserviceversions", "subscriptions"]
+  verbs: ["get", "list"]
+- apiGroups: ["operators.coreos.com"]
+  resources: ["installplans"]
+  verbs: ["get"]
+- apiGroups: ["packages.operators.coreos.com"]
+  resources: ["packagemanifests"]
+  verbs: ["get", "list"]
+- apiGroups: ["apiserver.openshift.io"]
+  resources: ["apirequestcounts"]
+  verbs: ["get", "list"]
+# AgenticRun requests created and pruned by the CVO.
+- apiGroups: ["agentic.openshift.io"]
+  resources: ["agenticruns"]
+  verbs: ["get", "list", "watch", "create", "delete"]
+- apiGroups: ["admissionregistration.k8s.io"]
+  resources: ["validatingadmissionpolicies", "validatingadmissionpolicybindings", "validatingwebhookconfigurations"]
+  verbs: ["get", "create", "update", "delete"]
+- apiGroups: ["apiextensions.k8s.io"]
+  resources: ["customresourcedefinitions"]
+  verbs: ["get", "create", "update", "delete"]
+- apiGroups: ["apps"]
+  resources: ["deployments"]
+  verbs: ["get", "create", "update", "delete"]
+# Only delete tombstones are present in the payload.
+- apiGroups: ["batch"]
+  resources: ["cronjobs"]
+  verbs: ["get", "delete"]
+- apiGroups: ["cloudcredential.openshift.io"]
+  resources: ["credentialsrequests"]
+  verbs: ["get", "create", "update", "delete"]
+- apiGroups: ["config.openshift.io"]
+  resources:
+  - apiservers
+  - authentications
+  - builds
+  - clusterimagepolicies
+  - clusteroperators
+  - consoles
+  - criocredentialproviderconfigs
+  - dnses
+  - featuregates
+  - images
+  - infrastructures
+  - ingresses
+  - insightsdatagathers
+  - networks
+  - nodes
+  - oauths
+  - operatorhubs
+  - projects
+  - proxies
+  - schedulers
+  verbs: ["get", "create", "update", "delete"]
+# Control loop informers.
+- apiGroups: ["config.openshift.io"]
+  resources: ["apiservers", "clusteroperators", "featuregates", "proxies"]
+  verbs: ["list", "watch"]
+- apiGroups: ["config.openshift.io"]
+  resources: ["clusterversions"]
+  verbs: ["get", "list", "watch", "update"]
+- apiGroups: ["config.openshift.io"]
+  resources: ["clusteroperators/status", "clusterversions/status"]
+  verbs: ["update"]
+- apiGroups: ["console.openshift.io"]
+  resources: ["consoleclidownloads", "consoleplugins", "consolequickstarts"]
+  verbs: ["get", "create", "update", "delete"]
+- apiGroups: ["flowcontrol.apiserver.k8s.io"]
+  resources: ["flowschemas", "prioritylevelconfigurations"]
+  verbs: ["get", "create", "update", "delete"]
+- apiGroups: ["helm.openshift.io"]
+  resources: ["helmchartrepositories"]
+  verbs: ["get", "create", "update", "delete"]
+- apiGroups: ["image.openshift.io"]
+  resources: ["imagestreams"]
+  verbs: ["get", "create", "update", "delete"]
+- apiGroups: ["machine.openshift.io"]
+  resources: ["machinehealthchecks"]
+  verbs: ["get", "create", "update", "delete"]
+- apiGroups: ["migration.k8s.io"]
+  resources: ["storageversionmigrations"]
+  verbs: ["get", "create", "update", "delete"]
+- apiGroups: ["monitoring.coreos.com"]
+  resources: ["prometheusrules", "servicemonitors"]
+  verbs: ["get", "create", "update", "delete"]
+- apiGroups: ["networking.k8s.io"]
+  resources: ["networkpolicies"]
+  verbs: ["get", "create", "update", "delete"]
+- apiGroups: ["operator.openshift.io"]
+  resources:
+  - authentications
+  - cloudcredentials
+  - clusterapis
+  - clusterversionoperators
+  - configs
+  - consoles
+  - csisnapshotcontrollers
+  - etcds
+  - ingresses
+  - insightsoperators
+  - kubeapiservers
+  - kubecontrollermanagers
+  - kubeschedulers
+  - kubestorageversionmigrators
+  - olms
+  - openshiftapiservers
+  - openshiftcontrollermanagers
+  - servicecas
+  - storages
+  verbs: ["get", "create", "update", "delete"]
+# The console plugin is enabled and disabled by patching the console operator config.
+- apiGroups: ["operator.openshift.io"]
+  resources: ["consoles"]
+  verbs: ["patch"]
+- apiGroups: ["operator.openshift.io"]
+  resources: ["clusterversionoperators"]
+  verbs: ["list", "watch"]
+- apiGroups: ["operator.openshift.io"]
+  resources: ["clusterversionoperators/status"]
+  verbs: ["update"]
+- apiGroups: ["operators.coreos.com"]
+  resources: ["olmconfigs", "operatorgroups"]
+  verbs: ["get", "create", "update", "delete"]
+- apiGroups: ["policy"]
+  resources: ["poddisruptionbudgets"]
+  verbs: ["get", "list", "create", "update", "delete"]
+- apiGroups: ["rbac.authorization.k8s.io"]
+  resources: ["clusterrolebindings", "rolebindings"]
+  verbs: ["get", "create", "update", "delete"]
+# The payload contains RBAC for every component; applying it requires
+# escalation and binding rights.
+- apiGroups: ["rbac.authorization.k8s.io"]
+  resources: ["clusterroles", "roles"]
+  verbs: ["bind", "escalate", "get", "create", "update", "delete"]
+- apiGroups: ["scheduling.k8s.io"]
+  resources: ["priorityclasses"]
+  verbs: ["get", "create", "update", "delete"]
+- apiGroups: ["security.openshift.io"]
+  resources: ["securitycontextconstraints"]
+  verbs: ["get", "create", "update", "delete"]
+# Required by the CVO pod itself.
+- apiGroups: ["security.openshift.io"]
+  resources: ["securitycontextconstraints"]
+  resourceNames: ["hostaccess"]
+  verbs: ["use"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: cluster-version-operator-rbac
+  annotations:
+    kubernetes.io/description: Bind the cluster-version operator service account to its least-privilege ClusterRole.
+    include.release.openshift.io/self-managed-high-availability: "true"
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: cluster-version-operator
+subjects:
+- kind: ServiceAccount
+  namespace: openshift-cluster-version
+  name: cluster-version-operator
+---
+# The previous binding granted cluster-admin and its roleRef cannot be changed,
+# so it is removed explicitly. Delete tombstones are only acted on during
+# updates, and this runs after the replacement binding above has been created.
+apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
   name: cluster-version-operator-1
   annotations:
+    kubernetes.io/description: Remove the legacy cluster-admin binding for the cluster-version operator.
     include.release.openshift.io/self-managed-high-availability: "true"
-subjects:
-- kind: ServiceAccount
+    release.openshift.io/delete: "true"
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
   name: cluster-version-operator
   namespace: openshift-cluster-version
+  annotations:
+    kubernetes.io/description: Grant the cluster-version operator access to its own namespace for leader election, events, and release payload extraction.
+    include.release.openshift.io/self-managed-high-availability: "true"
+rules:
+- apiGroups: [""]
+  resources: ["pods"]
+  verbs: ["list", "watch", "create", "delete"]
+- apiGroups: ["batch"]
+  resources: ["jobs"]
+  verbs: ["list", "delete"]
+- apiGroups: [""]
+  resources: ["events"]
+  verbs: ["create", "patch"]
+- apiGroups: ["coordination.k8s.io"]
+  resources: ["leases"]
+  verbs: ["get", "create", "update"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: cluster-version-operator
+  namespace: openshift-cluster-version
+  annotations:
+    kubernetes.io/description: Bind the cluster-version operator service account to its namespaced Role.
+    include.release.openshift.io/self-managed-high-availability: "true"
 roleRef:
-  kind: ClusterRole
-  name: cluster-admin
   apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: cluster-version-operator
+subjects:
+- kind: ServiceAccount
+  namespace: openshift-cluster-version
+  name: cluster-version-operator
